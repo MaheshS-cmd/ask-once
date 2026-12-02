@@ -47,12 +47,15 @@ None of these tells anyone that a request is sitting unclaimed, or raises the al
     <td>The claim card, then the Done card that follows it</td>
     <td>Closed: both cards now say what happened to which room</td>
   </tr>
+</table>
+
+<table>
   <tr>
-    <td colspan="2"><img src="images/duty-manager.png" alt="Duty Manager channel: one request not marked done after 45 minutes, one not claimed after 10"></td>
-    <td><img src="images/front-office-fyi.png" alt="Front Office FYI channel: one-line notes of requests for the guest profile"></td>
+    <td width="50%"><img src="images/duty-manager.png" alt="Duty Manager channel: one request not marked done after 45 minutes, one not claimed after 10"></td>
+    <td width="50%"><img src="images/front-office-fyi.png" alt="Front Office FYI channel: one-line notes of requests for the guest profile"></td>
   </tr>
   <tr>
-    <td colspan="2">Duty Manager channel: an overdue request and an unclaimed one</td>
+    <td>Duty Manager channel: an overdue request and an unclaimed one</td>
     <td>Front Office FYI: a note of every request, for the guest profile</td>
   </tr>
 </table>
