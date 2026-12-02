@@ -1,0 +1,523 @@
+{
+  "$schema": "https://schema.management.azure.com/providers/Microsoft.Logic/schemas/2016-06-01/workflowdefinition.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "$authentication": {
+      "defaultValue": {},
+      "type": "SecureObject"
+    },
+    "$connections": {
+      "defaultValue": {},
+      "type": "Object"
+    }
+  },
+  "triggers": {
+    "When_a_new_response_is_submitted": {
+      "splitOn": "@triggerOutputs()?['body/value']",
+      "type": "OpenApiConnectionWebhook",
+      "inputs": {
+        "parameters": {
+          "form_id": "YOUR_FORM_ID"
+        },
+        "host": {
+          "apiId": "/providers/Microsoft.PowerApps/apis/shared_microsoftforms",
+          "operationId": "CreateFormWebhook",
+          "connection": "shared_microsoftforms"
+        },
+        "authentication": "@parameters('$authentication')"
+      }
+    }
+  },
+  "actions": {
+    "Get_Request": {
+      "runAfter": {},
+      "type": "OpenApiConnection",
+      "inputs": {
+        "parameters": {
+          "form_id": "YOUR_FORM_ID",
+          "response_id": "@triggerOutputs()?['body/resourceData/responseId']"
+        },
+        "host": {
+          "apiId": "/providers/Microsoft.PowerApps/apis/shared_microsoftforms",
+          "operationId": "GetFormResponseById",
+          "connection": "shared_microsoftforms-1"
+        },
+        "authentication": "@parameters('$authentication')"
+      }
+    },
+    "Room": {
+      "runAfter": {
+        "Get_Request": [
+          "Succeeded"
+        ]
+      },
+      "type": "Compose",
+      "inputs": "@outputs('Get_Request')?['body/YOUR_ROOM_NUMBER_QUESTION_ID']"
+    },
+    "Request_Type": {
+      "runAfter": {
+        "Room": [
+          "Succeeded"
+        ]
+      },
+      "type": "Compose",
+      "inputs": "@outputs('Get_Request')?['body/YOUR_WHAT_DO_YOU_NEED_QUESTION_ID']"
+    },
+    "Note": {
+      "runAfter": {
+        "Request_Type": [
+          "Succeeded"
+        ]
+      },
+      "type": "Compose",
+      "inputs": "@outputs('Get_Request')?['body/YOUR_NOTE_QUESTION_ID']"
+    },
+    "Find_Department": {
+      "runAfter": {
+        "Note": [
+          "Succeeded"
+        ]
+      },
+      "type": "OpenApiConnection",
+      "inputs": {
+        "parameters": {
+          "dataset": "https://YOUR_TENANT.sharepoint.com/sites/YOUR_SITE",
+          "table": "YOUR_ROUTING_LIST_ID",
+          "$filter": "Title eq '@{outputs('Request_Type')}' ",
+          "$top": 1
+        },
+        "host": {
+          "apiId": "/providers/Microsoft.PowerApps/apis/shared_sharepointonline",
+          "operationId": "GetItems",
+          "connection": "shared_sharepointonline"
+        },
+        "authentication": "@parameters('$authentication')"
+      }
+    },
+    "Department": {
+      "runAfter": {
+        "Find_Department": [
+          "Succeeded"
+        ]
+      },
+      "type": "Compose",
+      "inputs": "@coalesce(first(outputs('Find_department')?['body/value'])?['Department'], 'Duty Manager')"
+    },
+    "Channel_ID": {
+      "runAfter": {
+        "Department": [
+          "Succeeded"
+        ]
+      },
+      "type": "Compose",
+      "inputs": "@coalesce(first(outputs('Find_department')?['body/value'])?['ChannelId'], 'YOUR_DUTY_MANAGER_CHANNEL_ID')"
+    },
+    "Log_request": {
+      "runAfter": {
+        "Channel_ID": [
+          "Succeeded"
+        ]
+      },
+      "type": "OpenApiConnection",
+      "inputs": {
+        "parameters": {
+          "dataset": "https://YOUR_TENANT.sharepoint.com/sites/YOUR_SITE",
+          "table": "YOUR_REQUESTS_LIST_ID",
+          "item/Title": "@outputs('Room')",
+          "item/RequestType": "@outputs('Request_Type')",
+          "item/Note": "@outputs('Note')",
+          "item/Department": "@outputs('Department')",
+          "item/Status/Value": "New",
+          "item/LoggedAt": "@utcNow()"
+        },
+        "host": {
+          "apiId": "/providers/Microsoft.PowerApps/apis/shared_sharepointonline",
+          "operationId": "PostItem",
+          "connection": "shared_sharepointonline"
+        },
+        "authentication": "@parameters('$authentication')"
+      }
+    },
+    "Tell_Front_Office": {
+      "runAfter": {
+        "Log_request": [
+          "Succeeded"
+        ]
+      },
+      "type": "OpenApiConnection",
+      "inputs": {
+        "parameters": {
+          "poster": "Flow bot",
+          "location": "Channel",
+          "body/recipient/groupId": "YOUR_TEAM_ID",
+          "body/recipient/channelId": "YOUR_FRONT_OFFICE_FYI_CHANNEL_ID",
+          "body/messageBody": "<p class=\"editor-paragraph\">Room @{outputs('Room')} · @{outputs('Request_Type')} · sent to @{outputs('Department')} at @{convertFromUtc(utcNow(), 'Eastern Standard Time', 'HH:mm')}. Note: @{outputs('Note')}. For the guest profile only, no action needed.</p>"
+        },
+        "host": {
+          "apiId": "/providers/Microsoft.PowerApps/apis/shared_teams",
+          "operationId": "PostMessageToConversation",
+          "connection": "shared_teams"
+        },
+        "authentication": "@parameters('$authentication')"
+      }
+    },
+    "Claim_Card": {
+      "runAfter": {
+        "Tell_Front_Office": [
+          "Succeeded"
+        ]
+      },
+      "type": "Compose",
+      "inputs": {
+        "type": "AdaptiveCard",
+        "$schema": "http://adaptivecards.io/schemas/adaptive-card.json",
+        "version": "1.4",
+        "body": [
+          {
+            "type": "TextBlock",
+            "text": "Room @{outputs('Room')}",
+            "size": "Large",
+            "weight": "Bolder"
+          },
+          {
+            "type": "TextBlock",
+            "text": "@{outputs('Request_Type')}",
+            "weight": "Bolder",
+            "wrap": true
+          },
+          {
+            "type": "TextBlock",
+            "text": "@{outputs('Note')}",
+            "wrap": true
+          },
+          {
+            "type": "TextBlock",
+            "text": "Logged at @{convertFromUtc(utcNow(), 'Eastern Standard Time', 'HH:mm')}. If nobody claims it in 10 minutes, it goes to the Duty Manager.",
+            "isSubtle": true,
+            "size": "Small",
+            "wrap": true
+          }
+        ],
+        "actions": [
+          {
+            "type": "Action.Submit",
+            "title": "I'm on it"
+          }
+        ]
+      }
+    },
+    "Ask_team_to_claim": {
+      "runAfter": {
+        "Claim_Card": [
+          "Succeeded"
+        ]
+      },
+      "limit": {
+        "timeout": "PT10M"
+      },
+      "type": "OpenApiConnectionWebhook",
+      "inputs": {
+        "parameters": {
+          "poster": "Flow bot",
+          "location": "Channel",
+          "body/body/messageBody": "@outputs('Claim_Card')",
+          "body/body/updateMessage": "Claimed · Room @{outputs('Room')} · @{outputs('Request_Type')}. Done card follows below.",
+          "body/body/recipient/groupId": "YOUR_TEAM_ID",
+          "body/body/recipient/channelId": "@outputs('Channel_ID')"
+        },
+        "host": {
+          "apiId": "/providers/Microsoft.PowerApps/apis/shared_teams",
+          "operationId": "PostCardAndWaitForResponse",
+          "connection": "shared_teams"
+        },
+        "authentication": "@parameters('$authentication')"
+      }
+    },
+    "Mark_claimed": {
+      "runAfter": {
+        "Ask_team_to_claim": [
+          "Succeeded"
+        ]
+      },
+      "type": "OpenApiConnection",
+      "inputs": {
+        "parameters": {
+          "dataset": "https://YOUR_TENANT.sharepoint.com/sites/YOUR_SITE",
+          "table": "YOUR_REQUESTS_LIST_ID",
+          "id": "@outputs('Log_request')?['body/ID']",
+          "item/Title": "@outputs('Room')",
+          "item/Status/Value": "Claimed",
+          "item/ClaimedBy": "@body('Ask_Team_To_Claim')?['responder']?['displayName']",
+          "item/ClaimedAt": "@utcNow()"
+        },
+        "host": {
+          "apiId": "/providers/Microsoft.PowerApps/apis/shared_sharepointonline",
+          "operationId": "PatchItem",
+          "connection": "shared_sharepointonline"
+        },
+        "authentication": "@parameters('$authentication')"
+      }
+    },
+    "Done_card": {
+      "runAfter": {
+        "Mark_claimed": [
+          "Succeeded"
+        ]
+      },
+      "type": "Compose",
+      "inputs": {
+        "type": "AdaptiveCard",
+        "$schema": "http://adaptivecards.io/schemas/adaptive-card.json",
+        "version": "1.4",
+        "body": [
+          {
+            "type": "TextBlock",
+            "text": "Room @{outputs('Room')} · with @{body('Ask_Team_To_Claim')?['responder']?['displayName']}",
+            "size": "Large",
+            "weight": "Bolder"
+          },
+          {
+            "type": "TextBlock",
+            "text": "@{outputs('Request_Type')}",
+            "weight": "Bolder",
+            "wrap": true
+          },
+          {
+            "type": "TextBlock",
+            "text": "@{outputs('Note')}",
+            "wrap": true
+          },
+          {
+            "type": "TextBlock",
+            "text": "Taken at @{convertFromUtc(utcNow(), 'Eastern Standard Time', 'HH:mm')}. Tap Done when it's sorted. If it's still open in 45 minutes, the Duty Manager is told.",
+            "isSubtle": true,
+            "size": "Small",
+            "wrap": true
+          }
+        ],
+        "actions": [
+          {
+            "type": "Action.Submit",
+            "title": "Done"
+          }
+        ]
+      }
+    },
+    "Ask_for_done": {
+      "runAfter": {
+        "Done_card": [
+          "Succeeded"
+        ]
+      },
+      "limit": {
+        "timeout": "PT45M"
+      },
+      "type": "OpenApiConnectionWebhook",
+      "inputs": {
+        "parameters": {
+          "poster": "Flow bot",
+          "location": "Channel",
+          "body/body/messageBody": "@outputs('Done_card')",
+          "body/body/updateMessage": "Done · Room @{outputs('Room')} · @{outputs('Request_Type')}. Taken by @{body('Ask_Team_To_Claim')?['responder']?['displayName']}.",
+          "body/body/recipient/groupId": "YOUR_TEAM_ID",
+          "body/body/recipient/channelId": "@outputs('Channel_ID')"
+        },
+        "host": {
+          "apiId": "/providers/Microsoft.PowerApps/apis/shared_teams",
+          "operationId": "PostCardAndWaitForResponse",
+          "connection": "shared_teams"
+        },
+        "authentication": "@parameters('$authentication')"
+      }
+    },
+    "Mark_done": {
+      "runAfter": {
+        "Ask_for_done": [
+          "Succeeded"
+        ]
+      },
+      "type": "OpenApiConnection",
+      "inputs": {
+        "parameters": {
+          "dataset": "https://YOUR_TENANT.sharepoint.com/sites/YOUR_SITE",
+          "table": "YOUR_REQUESTS_LIST_ID",
+          "id": "@outputs('Log_request')?['body/ID']",
+          "item/Title": "@outputs('Room')",
+          "item/Status/Value": "Done",
+          "item/DoneAt": "@utcNow()",
+          "item/DoneBy": "@body('Ask_for_done')?['responder']?['displayName']"
+        },
+        "host": {
+          "apiId": "/providers/Microsoft.PowerApps/apis/shared_sharepointonline",
+          "operationId": "PatchItem",
+          "connection": "shared_sharepointonline"
+        },
+        "authentication": "@parameters('$authentication')"
+      }
+    },
+    "Tell_duty_manager:_overdue": {
+      "runAfter": {
+        "Ask_for_done": [
+          "TimedOut"
+        ]
+      },
+      "type": "OpenApiConnection",
+      "inputs": {
+        "parameters": {
+          "poster": "Flow bot",
+          "location": "Channel",
+          "body/recipient/groupId": "YOUR_TEAM_ID",
+          "body/recipient/channelId": "YOUR_DUTY_MANAGER_CHANNEL_ID",
+          "body/messageBody": "<p class=\"editor-paragraph\">Room @{outputs('Room')} · @{outputs('Request_Type')}: taken by @{body('Ask_Team_To_Claim')?['responder']?['displayName']} but not marked done after 45 minutes.</p>"
+        },
+        "host": {
+          "apiId": "/providers/Microsoft.PowerApps/apis/shared_teams",
+          "operationId": "PostMessageToConversation",
+          "connection": "shared_teams"
+        },
+        "authentication": "@parameters('$authentication')"
+      }
+    },
+    "Tell_department:_overdue": {
+      "runAfter": {
+        "Tell_duty_manager:_overdue": [
+          "Succeeded"
+        ]
+      },
+      "type": "OpenApiConnection",
+      "inputs": {
+        "parameters": {
+          "poster": "Flow bot",
+          "location": "Channel",
+          "body/recipient/groupId": "YOUR_TEAM_ID",
+          "body/recipient/channelId": "@outputs('Channel_ID')",
+          "body/messageBody": "<p class=\"editor-paragraph\">Room @{outputs('Room')} · @{outputs('Request_Type')}, taken by @{body('Ask_Team_To_Claim')?['responder']?['displayName']}, was not marked done in 45 minutes and has gone to the Duty Manager.</p>"
+        },
+        "host": {
+          "apiId": "/providers/Microsoft.PowerApps/apis/shared_teams",
+          "operationId": "PostMessageToConversation",
+          "connection": "shared_teams"
+        },
+        "authentication": "@parameters('$authentication')"
+      }
+    },
+    "Mark_overdue": {
+      "runAfter": {
+        "Tell_department:_overdue": [
+          "Succeeded"
+        ]
+      },
+      "type": "OpenApiConnection",
+      "inputs": {
+        "parameters": {
+          "dataset": "https://YOUR_TENANT.sharepoint.com/sites/YOUR_SITE",
+          "table": "YOUR_REQUESTS_LIST_ID",
+          "id": "@outputs('Log_request')?['body/ID']",
+          "item/Title": "@outputs('Room')",
+          "item/Status/Value": "Overdue",
+          "item/EscalatedAt": "@utcNow()"
+        },
+        "host": {
+          "apiId": "/providers/Microsoft.PowerApps/apis/shared_sharepointonline",
+          "operationId": "PatchItem",
+          "connection": "shared_sharepointonline"
+        },
+        "authentication": "@parameters('$authentication')"
+      }
+    },
+    "Tell_duty_manager:_unclaimed": {
+      "runAfter": {
+        "Ask_team_to_claim": [
+          "TimedOut"
+        ]
+      },
+      "type": "OpenApiConnection",
+      "inputs": {
+        "parameters": {
+          "poster": "Flow bot",
+          "location": "Channel",
+          "body/recipient/groupId": "YOUR_TEAM_ID",
+          "body/recipient/channelId": "YOUR_DUTY_MANAGER_CHANNEL_ID",
+          "body/messageBody": "<p class=\"editor-paragraph\">Room @{outputs('Room')} has waited 10 minutes for @{outputs('Department')}. Request: @{outputs('Request_Type')}. Note: @{outputs('Note')}</p>"
+        },
+        "host": {
+          "apiId": "/providers/Microsoft.PowerApps/apis/shared_teams",
+          "operationId": "PostMessageToConversation",
+          "connection": "shared_teams"
+        },
+        "authentication": "@parameters('$authentication')"
+      }
+    },
+    "Tell_department": {
+      "runAfter": {
+        "Tell_duty_manager:_unclaimed": [
+          "Succeeded"
+        ]
+      },
+      "type": "OpenApiConnection",
+      "inputs": {
+        "parameters": {
+          "poster": "Flow bot",
+          "location": "Channel",
+          "body/recipient/groupId": "YOUR_TEAM_ID",
+          "body/recipient/channelId": "@outputs('Channel_ID')",
+          "body/messageBody": "<p class=\"editor-paragraph\">Room @{outputs('Room')} · @{outputs('Request_Type')} was not claimed in 10 minutes and has gone to the Duty Manager.</p>"
+        },
+        "host": {
+          "apiId": "/providers/Microsoft.PowerApps/apis/shared_teams",
+          "operationId": "PostMessageToConversation",
+          "connection": "shared_teams"
+        },
+        "authentication": "@parameters('$authentication')"
+      }
+    },
+    "Mark_escalated": {
+      "runAfter": {
+        "Tell_department": [
+          "Succeeded"
+        ]
+      },
+      "type": "OpenApiConnection",
+      "inputs": {
+        "parameters": {
+          "dataset": "https://YOUR_TENANT.sharepoint.com/sites/YOUR_SITE",
+          "table": "YOUR_REQUESTS_LIST_ID",
+          "id": "@outputs('Log_request')?['body/ID']",
+          "item/Title": "@outputs('Room')",
+          "item/Status/Value": "Escalated",
+          "item/EscalatedAt": "@utcNow()"
+        },
+        "host": {
+          "apiId": "/providers/Microsoft.PowerApps/apis/shared_sharepointonline",
+          "operationId": "PatchItem",
+          "connection": "shared_sharepointonline"
+        },
+        "authentication": "@parameters('$authentication')"
+      }
+    },
+    "End_as_handled:_escalated": {
+      "runAfter": {
+        "Mark_escalated": [
+          "Succeeded"
+        ]
+      },
+      "type": "Terminate",
+      "inputs": {
+        "runStatus": "Succeeded"
+      }
+    },
+    "End_as_handled:_overdue": {
+      "runAfter": {
+        "Mark_overdue": [
+          "Succeeded"
+        ]
+      },
+      "type": "Terminate",
+      "inputs": {
+        "runStatus": "Succeeded"
+      }
+    }
+  },
+  "outputs": {},
+  "description": ""
+}
