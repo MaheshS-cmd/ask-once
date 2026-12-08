@@ -72,7 +72,8 @@ None of these tells anyone that a request is sitting unclaimed, or raises the al
 | Request types | 8, routed to 4 team channels, with the Duty Manager as the fallback |
 | Teams setup | 1 team, 6 channels: Housekeeping, Engineering, In-room Dining, Front Office, Duty Manager, Front Office FYI |
 | Timers | 10 minutes to claim, 45 minutes to finish (operational values; shortened for testing, see below) |
-| Test data | A fictional resort: 48 rooms, each with its own pre-filled QR link |
+| Test data | A fictional resort: 48 test rooms, each with its own pre-filled QR link |
+| Who owns it | Each department claims and closes its own requests; the duty manager covers anything missed; the front office keeps the guest profile |
 | Testing | 8 scenarios, all passed |
 
 ## How it's built
@@ -160,6 +161,15 @@ The [request log from testing](sample-data/requests-log-from-testing.csv) has ev
 - **The day's request mix, per channel.** An end-of-shift summary posted in each channel: requests by type and status, average minutes to claim and to close, and anything escalated. A Power BI report on the same list would show trends across weeks.
 - **Repeat issues.** Flag the same room with the same problem twice in a few days, such as room 412's air conditioning, to Engineering for a proper fix and to Front Office for guest recovery.
 - **Outcome to Front Office.** Post Escalated and Overdue outcomes to the FYI channel too, so the front desk knows which guests to follow up with before checkout.
+
+## How a hotel would measure it
+
+A four-week trial, compared with the four weeks before where records exist, using reports the hotel already has:
+
+1. Typical minutes to claim and to close each request, from the Requests list.
+2. Escalated and overdue requests per week.
+3. Guests calling the front desk again about the same request.
+4. In-stay review mentions of slow service or requests that were never answered.
 
 ## Run it yourself
 
