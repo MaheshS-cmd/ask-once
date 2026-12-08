@@ -191,4 +191,8 @@ The files contain no tenant, site, list, team or channel IDs.
 
 ---
 
-Part of a hospitality automation portfolio. Project 1: [Every Change Confirmed](https://github.com/MaheshS-cmd/every-change-confirmed), closed-loop event change alerts built with n8n.
+**Hospitality automation portfolio:** three projects built on the same fictional resort, Halcyon Cay.
+
+1. [Every Change Confirmed](https://github.com/MaheshS-cmd/every-change-confirmed): closed-loop event change alerts, built with n8n
+2. [Ask Once](https://github.com/MaheshS-cmd/ask-once): in-room guest requests, built with Power Automate *(this project)*
+3. [Know Before You Quote](https://github.com/MaheshS-cmd/know-before-you-quote): tonight's rates and the comp set for the front office and duty manager, built with Power Automate
